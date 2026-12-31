@@ -1,0 +1,39 @@
+name: Build Quest APK
+on: workflow_dispatch
+permissions:
+  contents: write
+env:
+  G: 4.7.2
+  VENDORS: 5.1.0-stable
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: 17}
+      - name: Build
+        run: |
+          set -e
+          unzip -o pearrot.zip
+          U=https://github.com/godotengine/godot/releases/download/$G-stable
+          wget -q $U/Godot_v$G-stable_linux.x86_64.zip $U/Godot_v$G-stable_export_templates.tpz
+          unzip -q Godot_v$G-stable_linux.x86_64.zip -d /tmp/godot
+          GODOT=/tmp/godot/Godot_v$G-stable_linux.x86_64
+          T=$HOME/.local/share/godot/export_templates/$G.stable
+          mkdir -p $T && unzip -q -j Godot_v$G-stable_export_templates.tpz -d $T
+          rm Godot_v$G*
+          wget -q https://github.com/GodotVR/godot_openxr_vendors/releases/download/$VENDORS/godotopenxrvendorsaddon.zip
+          unzip -q godotopenxrvendorsaddon.zip -d /tmp/v
+          mkdir -p addons && cp -r "$(find /tmp/v -type d -name godotopenxrvendors | head -1)" addons/
+          mkdir -p ~/.config/godot builds
+          printf '[gd_resource type="EditorSettings" format=3]\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_HOME" "$JAVA_HOME" > ~/.config/godot/editor_settings-4.7.tres
+          keytool -genkeypair -keystore /tmp/debug.keystore -alias androiddebugkey -storepass android -keypass android -keyalg RSA -validity 10000 -dname "CN=Android Debug"
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PATH=/tmp/debug.keystore GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android
+          $GODOT --headless --import || true
+          $GODOT --headless -s make_map.gd
+          $GODOT --headless --install-android-build-template --export-debug Quest builds/pearrot.apk
+          test -f builds/pearrot.apk
+      - name: Publish APK
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: gh release create build-${{ github.run_number }} builds/pearrot.apk --title "Stage 1 test ${{ github.run_number }}" --prerelease
